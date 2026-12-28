@@ -1,0 +1,5 @@
+[flake8]
+max-line-length = 100
+# Jazzy images also install optional docstring and import-style extensions.
+# Keep checks for syntax, pyflakes, pycodestyle and comprehensions consistent.
+extend-ignore = D,I

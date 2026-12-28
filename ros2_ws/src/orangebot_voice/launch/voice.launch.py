@@ -7,7 +7,7 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
     provider = LaunchConfiguration('provider')
-    common = dict(package='orangebot_voice', output='screen')
+    common = {'package': 'orangebot_voice', 'output': 'screen'}
     return LaunchDescription([
         DeclareLaunchArgument('provider', default_value='mock',
                               choices=['mock', 'local', 'webhost']),

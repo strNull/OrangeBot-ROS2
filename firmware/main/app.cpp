@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -255,8 +256,11 @@ extern "C" void app_main()
         return;
     }
     bool ready = false;
+    // Stop-and-wait is latency sensitive. Avoid waiting for a beacon on
+    // each ACK on this externally powered development board.
     if (xQueueReceive(completions, &ready, pdMS_TO_TICKS(2000)) != pdTRUE || !ready ||
         orangebot::wifi_manager::start() != ESP_OK ||
+        esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK ||
         xTaskCreate(ros_task, "orange_ros", 16384, nullptr, 4, nullptr) != pdPASS) {
         ESP_LOGE(kTag, "Audio, Wi-Fi or ROS startup failed, microphone disabled");
     }

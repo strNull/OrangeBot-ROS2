@@ -17,11 +17,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: bash scripts/check.sh
-      - run: python3 -m flake8 --max-line-length=100 ros2_ws/src tests
+      - run: python3 -m flake8 ros2_ws/src tests
       - run: bash scripts/build-host.sh
       - run: bash scripts/smoke.sh
 
@@ -33,7 +33,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Build firmware without credentials
