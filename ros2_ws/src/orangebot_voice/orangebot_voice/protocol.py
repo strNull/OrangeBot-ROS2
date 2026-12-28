@@ -69,13 +69,22 @@ class Bridge:
             phase = Phase(phase)
         except ValueError:
             return
-        if not turn and phase != Phase.IDLE:
+        if (turn == 0) != (phase == Phase.IDLE):
             return
-        self.last_seen = self.clock()
-        self.device = (turn, phase, errors)
         if turn in self.closed:
             if phase not in (Phase.DONE, Phase.FAILED, Phase.IDLE):
                 self.control(turn, 0, True)
+            if self.turn or self.device[0] != turn:
+                return
+        # One device per domain. A fresh press or reboot can be the first
+        # observation after a lost terminal heartbeat from the previous turn.
+        if self.turn and turn != self.turn:
+            if phase not in (Phase.IDLE, Phase.RECORDING, Phase.UPLOADING):
+                return
+            self._finish('superseded by device', abort=False)
+        self.last_seen = self.clock()
+        self.device = (turn, phase, errors)
+        if turn in self.closed:
             return
         if not self.turn and phase in (Phase.RECORDING, Phase.UPLOADING):
             self.turn, self.stage = turn, 'upload'

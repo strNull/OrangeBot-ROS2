@@ -38,10 +38,19 @@ jobs:
           persist-credentials: false
       - name: Build firmware without credentials
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           source "$IDF_PATH/export.sh"
+          idf.py --version
           python3 -m pip install catkin_pkg colcon-common-extensions lark
           bash scripts/prepare-firmware.sh
           cd firmware
+          # Empty SSID lets GCC fold the legacy Wi-Fi startup out of the link.
+          # Use a test-only network name, never a real password or device.
+          echo 'CONFIG_ORANGEBOT_WIFI_SSID="orangebot-ci.invalid"' >> sdkconfig.defaults
           idf.py set-target esp32s3
           idf.py build
           idf.py size
+          xtensa-esp-elf-nm build/orangebot_ros2.elf > build/symbols.txt
+          grep -w esp_wifi_start build/symbols.txt
+          grep -w rmw_uros_ping_agent build/symbols.txt
+          grep -F orangebot_interfaces__msg__AudioFrame build/symbols.txt

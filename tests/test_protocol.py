@@ -104,3 +104,20 @@ class BridgeTests(unittest.TestCase):
         self.link.result(7, bytes(2))
         self.assertFalse(self.frames)
         self.assertIn('timeout during inference', self.logs[-1])
+
+    def test_new_press_after_lost_terminal_state_supersedes_old_turn(self):
+        self.upload()
+        self.state(Phase.RECORDING, turn=8)
+        self.link.result(7, bytes(8))
+        self.state(Phase.UPLOADING, turn=7)
+        self.assertEqual(self.link.turn, 8)
+        self.assertFalse(self.frames)
+        self.link.frame(pack(8, self.clip, 0))
+        self.assertEqual(self.controls[-1], (8, FRAME, False))
+
+    def test_device_restart_invalidates_pending_reply(self):
+        self.upload()
+        self.state(Phase.IDLE, turn=0)
+        self.link.result(7, bytes(8))
+        self.assertFalse(self.link.turn)
+        self.assertFalse(self.frames)
