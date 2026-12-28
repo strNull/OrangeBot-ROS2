@@ -2,7 +2,7 @@
 
 [![Verify OrangeBot](https://github.com/strNull/OrangeBot-ROS2/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/strNull/OrangeBot-ROS2/actions/workflows/verify.yml)　[部署指南](docs/lab.md) · [通信协议与时序图](docs/architecture.md) · [验证记录](docs/verification.md)
 
-OrangeBot 是一套基于 **ESP32-S3、micro-ROS 和 ROS 2 Jazzy** 的分布式智能语音交互系统。ESP32-S3 负责录音和播放，Linux 主机将语音识别、语言模型推理和语音合成拆成三个独立服务。更换语音后端时，设备固件和音频协议保持不变。
+OrangeBot 是一套基于 **ESP32-S3、micro-ROS 和 ROS 2 Jazzy** 的分布式智能语音交互系统。工程在已有 OrangeBot 的 ESP32-S3 音频硬件与驱动基础上，引入 micro-ROS 设备通信，将 Linux 主机上的语音识别、语言模型推理和语音合成拆分为独立 ROS 2 服务。更换语音后端时，设备固件和音频协议保持不变。
 
 **已跑通 ROS 2 多进程语音交互软件闭环，完成 ESP32-S3 固件构建及跨语言通信验证。**
 
@@ -20,7 +20,7 @@ OrangeBot 是一套基于 **ESP32-S3、micro-ROS 和 ROS 2 Jazzy** 的分布式�
 | Windows 自动化测试 | 18 项 Python 测试全部通过，覆盖 FFmpeg 重采样和音频长度边界。C++17 传输测试通过 |
 | Linux 与 GitHub Actions | [ROS 2 Jazzy 和 ESP32-S3 两项任务均通过](https://github.com/strNull/OrangeBot-ROS2/actions/runs/52214624115)。Linux 上 17 项 Python 测试通过，1 项 FFmpeg 测试因镜像缺少该工具而跳过 |
 
-验证范围：软件联调采用真实 ROS 2 通信、模拟终端与模拟语音后端，故障注入使用虚拟时钟；固件验收为交叉编译和链接。实板与真实语音后端的端到端验证属于后续工作。完整实验条件、镜像版本和日志见[验证记录](docs/verification.md)。
+**实验复现：** 多进程联调运行于 ROS 2 Jazzy，采用模拟终端和 mock 语音后端；通信故障注入使用虚拟时钟，ESP32-S3 固件验证采用 ESP-IDF 编译与链接。完整实验条件、镜像版本、运行日志及各项验证范围见[验证记录](docs/verification.md)。
 
 ## 系统架构
 
