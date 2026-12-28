@@ -1,31 +1,66 @@
 # OrangeBot ROS 2
 
-[![Verify OrangeBot](https://github.com/strNull/OrangeBot-ROS2/actions/workflows/verify.yml/badge.svg)](https://github.com/strNull/OrangeBot-ROS2/actions/workflows/verify.yml)
+[![Verify OrangeBot](https://github.com/strNull/OrangeBot-ROS2/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/strNull/OrangeBot-ROS2/actions/workflows/verify.yml)　[部署指南](docs/lab.md) · [通信协议与时序图](docs/architecture.md) · [验证记录](docs/verification.md)
 
-把 ESP32-S3 语音终端的采集、传输、识别、推理、合成和播放拆开验证。开发板负责音频时序，Linux 主机承担计算密集的模型推理。固件和模拟器使用相同的 ROS 消息。
+OrangeBot 是一套基于 **ESP32-S3、micro-ROS 和 ROS 2 Jazzy** 的分布式智能语音交互系统。ESP32-S3 负责录音和播放，Linux 主机将语音识别、语言模型推理和语音合成拆成三个独立服务。更换语音后端时，设备固件和音频协议保持不变。
 
-[Linux 部署与联调实验](docs/lab.md) · [硬件、时序与通信协议](docs/architecture.md) · [验证记录与待测项](docs/verification.md) · [第三方说明](THIRD_PARTY.md)
+**五个 ROS 2 进程已连续跑通两轮模拟对话。** 另一次跨语言通信实验在 100 轮传输中注入丢包和重复帧，每轮接收的音频都与发送内容逐字节一致，且只触发一次推理请求。
+
+## 系统架构
 
 ```mermaid
-flowchart LR
-  subgraph MCU["ESP32-S3 · ESP-IDF"]
-    MIC["INMP441"] --> RX["I²S1 采集"]
-    RX --> DEV["micro-ROS 节点"]
-    DEV --> TX["I²S1 播放"]
-    TX --> AMP["MAX98357A"]
-  end
-  DEV <-->|"Wi-Fi · XRCE-DDS / UDP"| AG["micro-ROS Agent"]
-  subgraph HOST["Ubuntu 24.04 · ROS 2 Jazzy"]
-    AG <-->|"音频帧、确认、状态"| GW["音频网关"]
-    SIM["模拟终端"] <-->|"无板实验"| GW
-    GW -->|"PCM"| ASR["ASR 服务"]
-    ASR -->|"文本"| GW
-    GW <-->|"问题和答复"| LLM["对话服务"]
-    GW <-->|"答复和 PCM"| TTS["TTS 服务"]
-  end
+flowchart TB
+    MCU["ESP32-S3 · micro-ROS<br/>I²S 录音与播放"] <-->|Wi-Fi · XRCE-DDS / UDP| Agent["micro-ROS Agent"]
+    Agent <-->|音频帧、确认与状态| Gateway
+    Sim["模拟终端"] <-->|相同话题| Gateway
+    subgraph ROS["Linux · ROS 2 Jazzy"]
+        Gateway["音频网关"]
+        Gateway <-->|录音 / 文本| ASR["① ASR 语音识别"]
+        Gateway <-->|文本 / 回答| LLM["② LLM 对话推理"]
+        Gateway <-->|回答 / 音频| TTS["③ TTS 语音合成"]
+    end
 ```
 
-**先做无板实验。** 在已安装 ROS 2 Jazzy、colcon、g++ 的 Ubuntu 24.04 主机执行以下命令。默认模式不使用麦克风、扬声器、模型或付费接口。
+每轮对话由音频网关依次调用 ASR、LLM 和 TTS。网关异步等待服务响应，期间仍可处理设备心跳、重传和取消。模拟终端与开发板使用同一组消息，单个 ROS 域内选择一种终端运行。
+
+## 实验结果
+
+| 验证对象 | 实测结果 |
+| --- | --- |
+| ROS 2 多进程通信 | 模拟终端、网关和三个服务进程完成 **2 轮**对话。每轮上传 64,000 字节 PCM，回传 16,000 字节测试音，终端缓冲区逐字节校验通过 |
+| C++ 与 Python 状态机 | **100 轮**故障注入，包含 **4,294 次随机丢包**和 **100 次最终上传确认丢失**。音频完整，未重复触发推理 |
+| ESP32-S3 交叉编译 | ESP-IDF 编译与链接通过。固件 908,944 字节，3 MiB 应用分区剩余约 71%。已核对 Wi-Fi、Agent 探测和消息类型支持符号 |
+| Windows 自动化测试 | 18 项 Python 测试全部通过，覆盖 FFmpeg 重采样和音频长度边界。C++17 传输测试通过 |
+| Linux 与 GitHub Actions | [ROS 2 Jazzy 和 ESP32-S3 两项任务均通过](https://github.com/strNull/OrangeBot-ROS2/actions/runs/52214624115)。Linux 上 17 项 Python 测试通过，1 项 FFmpeg 测试因镜像缺少该工具而跳过 |
+
+多进程测试使用真实 ROS 2 通信和模拟模型，丢包实验使用虚拟时钟。实板无线传输、音质和真实模型效果仍待联调。测试条件、镜像版本和日志见[验证记录](docs/verification.md)。
+
+## 核心功能与工程设计
+
+### 设备与音频
+
+固件复用 OrangeBot 的 I²S 采集驱动与 Wi-Fi 重连逻辑。ESP32-S3-DevKitC-1 N8R8 通过 INMP441 采音、MAX98357A 播放。两者共用 I²S1，由独立的 FreeRTOS 音频任务分时控制。
+
+按下 BOOT 后，设备预热 512 ms，采集 2 秒单声道 PCM16 音频。录音和回答共用 320,000 字节 PSRAM 缓冲区，最长可接收 10 秒回答，收齐后再播放。
+
+### 消息、服务与恢复
+
+- **音频分帧**　16 kHz 单声道 PCM16 每秒占 32,000 字节。每个 `AudioFrame` 携带 400 字节音频、轮次号、偏移和总长度，2 秒录音分成 160 帧。
+- **QoS 与重传**　设备话题使用 best effort 和 volatile，ROS 2 服务使用 reliable。每个方向只保留一帧等待确认，100 ms 未收到确认就重发。网关收到重复的末帧时只补发确认，避免重复推理。
+- **状态与恢复**　设备约每秒发布一次心跳。网关超过 4 秒未收到状态便取消当前轮次。设备断线后重连 Wi-Fi、探测 Agent 并重建通信实体，恢复后需重新按键。
+- **监控与控制**　`/orangebot/health` 返回设备阶段、累计错误和服务可用性。通过 `/orangebot/cancel` 可终止当前轮次，网关会丢弃迟到的结果。
+
+### 语音后端
+
+| 运行模式 | 处理方式 |
+| --- | --- |
+| `mock`（默认） | 固定识别文本、回答和测试音，可重复核对整条软件链路 |
+| `local` | whisper.cpp 识别中文，Ollama 执行推理，eSpeak NG 合成语音，FFmpeg 转换音频格式 |
+| `webhost` | 接入原 OrangeBot WebHost 的 ASR、Agent 和 TTS 接口。需显式启用，服务端可能调用付费接口 |
+
+## 快速开始
+
+在 **Ubuntu 24.04** 上准备 ROS 2 Jazzy、colcon、Git 和支持 C++17 的 g++。从新系统安装或使用 Docker，请参阅 [Linux 部署指南](docs/lab.md)。默认测试不需要开发板、声卡或模型账号。
 
 ```bash
 git clone https://github.com/strNull/OrangeBot-ROS2.git
@@ -35,19 +70,46 @@ bash scripts/build-host.sh
 bash scripts/smoke.sh
 ```
 
-验收目标是看到两次 `PASS mock turn`。探针通过 ROS 服务触发模拟终端，逐字节核对每轮下行的 16,000 字节测试音。`check.sh` 不需要 ROS 环境，包含 C++ 设备状态机和 Python 网关之间的 100 轮丢包仿真。
+`check.sh` 运行单元测试和 100 轮故障注入。`build-host.sh` 构建接口与节点包。`smoke.sh` 启动五个进程，成功时输出两次 `PASS mock turn` 并退出。
 
-| 路线 | 输入和输出 | 适用场景 |
-| --- | --- | --- |
-| `mock`（默认） | 固定识别文本、固定回答、0.5 秒测试音 | 验证 ROS 通信、状态机、重传和播放流程 |
-| `local` | whisper.cpp → Ollama → eSpeak NG / FFmpeg | 使用预装的本地模型完成真实语音处理 |
-| `webhost` | 原 OrangeBot WebHost 的 ASR、Agent 与 TTS 接口 | 显式启用后复用既有后端，可能涉及云调用、工具执行和费用 |
+**手动观察一轮对话**　从仓库根目录打开两个终端。先在终端 1 启动节点。
 
-硬件路线使用 ESP32-S3-DevKitC-1 v1.1 N8R8。联网后松开再按 BOOT 才触发一次录音。每轮预热 512 ms，采集 2 秒，完整接收最长 10 秒的回答后播放。首版优先验证单设备半双工链路。旧系统的自动唤醒、可调静音、显示与灯效保持独立。
+```bash
+export ROS_DOMAIN_ID=72 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+bash scripts/start.sh simulate:=true provider:=mock
+```
 
-- `firmware/` 包含 ESP-IDF 工程、板级适配、Wi-Fi 和 micro-ROS 节点。
-- `ros2_ws/src/orangebot_interfaces/` 是两端共同使用的消息及服务定义。
-- `ros2_ws/src/orangebot_voice/` 包含音频网关、三个服务进程、后端适配器和模拟器。
-- `tests/` 与 `scripts/` 提供离线测试、构建和联调入口。
+在终端 2 检查节点和服务，确认 `online=True` 且 `missing=none` 后触发对话。
 
-本项目处于研发阶段。构建通过不能证明实际音质、声学时序或板端稳定性。脚本不自动烧录，勿在原设备直接覆盖旧分区、模型及配置。依赖与发布范围见 [第三方说明](THIRD_PARTY.md)。
+```bash
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/local_setup.bash
+export ROS_DOMAIN_ID=72 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+ros2 node list
+ros2 service call /orangebot/health std_srvs/srv/Trigger '{}'
+ros2 service call /orangebot/simulate std_srvs/srv/Trigger '{}'
+ros2 topic echo /orangebot/device_state --qos-reliability best_effort
+```
+
+观察同一轮次的 `phase` 和 `next_offset`。在默认模式下，`phase=6` 表示模拟播放完成，`next_offset=16000` 表示回答已全部接收。按 Ctrl+C 结束观察。
+
+## 项目目录
+
+```text
+firmware/                             ESP-IDF 工程与分区配置
+  main/                               micro-ROS 节点、音频驱动与传输状态机
+ros2_ws/src/
+  orangebot_interfaces/{msg,srv}/     设备消息与主机服务定义
+  orangebot_voice/                    网关、语音服务、后端适配器与模拟终端
+scripts/                              构建、启动、Agent 与联调脚本
+tests/                                单元测试、跨语言故障注入与 ROS 2 验证
+docs/                                 架构、部署与实验记录
+```
+
+## 后续研发计划
+
+- [ ] **实板联调**　在真实 Wi-Fi 网络中测量往返时延、重传次数和内存余量，验证 Agent 重启与播放中取消。
+- [ ] **中文语音评测**　用同一组短句分别测量识别、推理和合成耗时，检查首词、尾音和整轮响应时间。
+- [ ] **交互能力迁移**　评估原 OrangeBot 的本地唤醒、可调静音检测与屏幕反馈，验证连续对话中的音频资源切换。
+
+[硬件与协议细节](docs/architecture.md) · [部署与排障](docs/lab.md) · [依赖及第三方许可](THIRD_PARTY.md)
