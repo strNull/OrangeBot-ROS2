@@ -1,0 +1,47 @@
+name: Verify OrangeBot
+on:
+  push:
+    paths-ignore: ['**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ros-jazzy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container: ros:jazzy-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/check.sh
+      - run: python3 -m flake8 --max-line-length=100 ros2_ws/src tests
+      - run: bash scripts/build-host.sh
+      - run: bash scripts/smoke.sh
+
+  esp32s3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: espressif/idf:release-v6.0
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build firmware without credentials
+        run: |
+          source "$IDF_PATH/export.sh"
+          python3 -m pip install catkin_pkg colcon-common-extensions lark
+          bash scripts/prepare-firmware.sh
+          cd firmware
+          idf.py set-target esp32s3
+          idf.py build
+          idf.py size

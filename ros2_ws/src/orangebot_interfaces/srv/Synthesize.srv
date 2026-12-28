@@ -1,0 +1,4 @@
+string<=4000 text
+---
+bool ok
+uint8[<=320000] pcm

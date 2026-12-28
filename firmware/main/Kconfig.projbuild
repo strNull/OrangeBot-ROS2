@@ -1,0 +1,8 @@
+menu "OrangeBot station"
+    config ORANGEBOT_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+    config ORANGEBOT_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+endmenu
