@@ -7,3 +7,6 @@ python3 -m unittest discover -s tests -v
 mkdir -p build
 g++ -std=c++17 -Wall -Wextra -Werror -pedantic tests/test_transfer.cpp -o build/test_transfer
 ./build/test_transfer
+g++ -std=c++17 -Wall -Wextra -Werror -pedantic -O2 -fPIC -shared \
+    tests/wire_adapter.cpp -o build/wire_adapter.so
+python3 tests/wire_sim.py build/wire_adapter.so
